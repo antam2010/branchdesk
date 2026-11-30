@@ -9,6 +9,7 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({
   "'": "&#39;"
 })[c]);
 const paths = {
+  worktrees: "M3 3h7v7H3z M14 14h7v7h-7z M6 10v7h8 M10 6h7v8",
   home: "M3 11 12 3l9 8 M5 10v11h14V10 M9 21v-7h6v7",
   branch: "M6 4v13m0-4c7 0 11-2 11-7 M8 4a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M8 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M19 4a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
   repo: "M5 3h14v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 1-2 M5 17h14 M8 6h6",
@@ -77,7 +78,12 @@ async function api(name, data = {}) {
     })
   });
   const payload = await res.json();
-  if (!res.ok) throw Error(translatedMessage(payload.error) || L("요청을 처리하지 못했습니다."));
+  if (!res.ok) {
+    const error = Object.assign(Error(translatedMessage(payload.error) || L("요청을 처리하지 못했습니다.")), payload);
+    error.message = translatedMessage(payload.error) || error.message;
+    if (error.code === 'environment_unavailable') runtimeFailure(error,name,{repo,...data});
+    throw error;
+  }
   if (payload.warning && payload.warning !== tabWarningShown) {
     tabWarningShown = payload.warning;
     notice(translatedMessage(payload.warning), true);
@@ -103,7 +109,7 @@ async function exclusive(job) {
   try {
     await job();
   } catch (e) {
-    notice(e.message, true);
+    if (e.code !== "environment_unavailable") notice(e.message, true);
   } finally {
     busy = false;
     document.body.classList.remove("busy");
@@ -120,7 +126,7 @@ function chrome() {
   $("#tabs").innerHTML = '<button id="home-open" class="home-tab ' + (showingHome || !s ? 'active' : '') + '" title="' + esc(L("홈 화면에서 최근 저장소 열기")) + '">' + icon("home") + esc(L("홈")) + '</button>' + repos.map((p, i) => '<button class="repo-tab ' + (p === repo && !showingHome ? 'active' : '') + '" data-tab="' + i + '" title="' + esc(environmentRepoPath(p)) + '">' + icon("repo") + esc(environmentRepoName(p)) + '</button><button class="close-tab" data-close="' + i + '" aria-label="' + esc(p) + L(' 탭 닫기">×</button>')).join("") + '<button class="add-tab" id="add">' + icon("plus") + L('저장소 열기</button>');
   const off = showingHome || !s,
     remote = off || !s.remotes.length;
-  $("#toolbar").innerHTML = tool("commit", L("커밋"), off) + '<span class="separator"></span>' + tool("pull", L("풀"), remote) + tool("push", L("푸시"), remote) + tool("fetch", L("페치"), remote) + '<span class="separator"></span>' + tool("branch", L("브랜치"), off || !s.head) + tool("merge", L("병합"), off || !s.branch || !s.refs.some(r => r.group === "heads" && r.name !== s.branch)) + tool("stash", L("스태시"), off || !s.head || !s.changes.length) + tool("tag", L("태그"), off || !s.head) + tool("flow", "Git Flow", off || !s.head) + tool("remote", L("원격"), remote) + tool("settings", L("원격 설정"), off) + tool("terminal", L("터미널"), off) + tool("folder", L("탐색기"), off) + '<span class="push-right"></span>' + tool("refresh", L("새로고침"), off);
+  $("#toolbar").innerHTML = tool("commit", L("커밋"), off) + '<span class="separator"></span>' + tool("pull", L("풀"), remote) + tool("push", L("푸시"), remote) + tool("fetch", L("페치"), remote) + '<span class="separator"></span>' + tool("worktrees", T("워크트리"), off || !s.head) + tool("branch", L("브랜치"), off || !s.head) + tool("merge", L("병합"), off || !s.branch || !s.refs.some(r => r.group === "heads" && r.name !== s.branch)) + tool("stash", L("스태시"), off || !s.head || !s.changes.length) + tool("tag", L("태그"), off || !s.head) + tool("flow", "Git Flow", off || !s.head) + tool("remote", L("원격"), remote) + tool("settings", L("원격 설정"), off) + tool("terminal", L("터미널"), off) + tool("folder", L("탐색기"), off) + '<span class="push-right"></span>' + tool("refresh", L("새로고침"), off);
   $("#go-log").innerHTML = icon("history") + L("히스토리");
   $("#go-work").innerHTML = icon("files") + L('파일 상태<span class="count">') + (s?.changes.length ?? 0) + '</span>';
   $("#go-log").className = !off && mode === "history" ? "active-nav" : "";
@@ -265,6 +271,7 @@ async function loadDetail() {
   const serial = ++detailSeq;
   ++diffSeq;
   const pane = $("#inspect");
+  const previousContent = pane.innerHTML;
   pane.innerHTML = empty(L("변경 내역을 불러오는 중…"));
   try {
     const detail = await api("detail", {
@@ -282,7 +289,7 @@ async function loadDetail() {
     paintFiles();
     showDiff();
   } catch (e) {
-    if (serial === detailSeq && pane.isConnected) pane.innerHTML = empty(e.message);
+    if (serial === detailSeq && pane.isConnected) pane.innerHTML = e.code === "environment_unavailable" ? previousContent : empty(e.message);
   }
 }
 let previewRequest;
@@ -322,6 +329,7 @@ async function showDiff() {
     pane.innerHTML = empty(L("비교할 파일이 없습니다."));
     return;
   }
+  const previousContent = pane.innerHTML;
   pane.innerHTML = empty(L("비교 내용을 불러오는 중…"));
   try {
     previewRequest = api("diff", {
@@ -337,7 +345,7 @@ async function showDiff() {
       L('</span><button id="expand-diff">크게 보기</button>') + (mode === "work" && !(patch?.type === 'file' && (patch.message || patch.empty)) ? '<button id="partial">' + (f.code === "U" ? L('충돌 해결') : L('줄 선택')) + '</button>' : '') +
       '</div>' + patchHtml(patch);
   } catch (e) {
-    if (serial === diffSeq && pane.isConnected) pane.innerHTML = empty(e.message);
+    if (serial === diffSeq && pane.isConnected) pane.innerHTML = e.code === "environment_unavailable" ? previousContent : empty(e.message);
   }
 }
 const conflict = f => ["DD", "AU", "UD", "UA", "DU", "AA", "UU"].includes(f.x + f.y);
@@ -371,6 +379,7 @@ function recentList() {
   return L('<section class="recent-repos"><h3>최근 저장소</h3><div>') + buttons.join("") + '</div></section>';
 }
 function repositoryUnavailable(path, error) {
+  if (error.code === "environment_unavailable") return;
   dialog(L('저장소를 열 수 없습니다'), info(environmentRepoPath(path)) + info(error.message) +
     info(L('폴더를 삭제하거나 옮겼다면 목록에서 제거할 수 있습니다. 실제 폴더와 Git 파일은 삭제하지 않습니다.')), L('목록에서 제거'), () => forgetRepository(path));
 }
@@ -408,18 +417,23 @@ function render() {
   ++detailSeq;
   ++diffSeq;
   chrome();
+  if (typeof paintConnections === "function") paintConnections();
   if (showingHome || !s) {
     $("#main").innerHTML = '<div class="blank">' + icon("folder") + L('<h2>로컬 저장소 열기</h2><p>Windows 또는 WSL2 환경을 선택하고 작업할 저장소를 여세요.</p><button class="primary" id="open-empty">저장소 열기</button>') + recentList() + '</div>';
     return;
   }
   if (mode === "work") workView();else historyView();
+  if (typeof paintConnectionButtons === "function") paintConnectionButtons();
 }
 async function refresh(next = repo) {
   const changed = next !== repo,
     n = changed ? 150 : limit;
   let data;
   try { data = await api("state", {repo: next, count: n}); }
-  catch (error) { repositoryUnavailable(next, error); throw error; }
+  catch (error) {
+    if (error.code === "environment_unavailable" && !s) {repo=next;render();}
+    repositoryUnavailable(next, error); throw error;
+  }
   repo = next;
   s = data;
   showingHome = false;
@@ -456,6 +470,7 @@ async function mutation(op, more = {}) {
       ...more
     });
   } catch (error) {
+    if (error.code === "environment_unavailable") throw error;
     if (["switch", "merge", "pull", "apply_stash", "stash_pop", "rebase", "cherry_pick", "flow_finish", "continue", "abort", "merge_commit", "rebase_commit", "revert_commit", "reorder_commits", "cherry_pick_commit"].includes(op)) {
       mode = "work";
       await refresh();
@@ -536,6 +551,7 @@ function clickAction(e) {
   const el = e.target.closest("button");
   if (!el || busy) return;
   const d = el.dataset;
+  if (d.tool === "worktrees") return exclusive(openWorktreeManager);
   if (el.id === "home-open") return exclusive(showHome);
   if (d.forget !== undefined) return exclusive(() => forgetRepository(d.forget));
   if (["add", "open-empty"].includes(el.id)) return exclusive(async () => {
@@ -709,6 +725,7 @@ $("#form").onsubmit = e => {
 };
 exclusive(async () => {
   await initializeLanguage();
+  await initializeConnections();
   const workspace = await api("workspace");
   const resume = await api('app-update', {action: 'restore'});
   for (const [path, message] of resume.drafts || []) if (typeof path === 'string' && typeof message === 'string') drafts.set(path, message);

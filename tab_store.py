@@ -34,6 +34,20 @@ class TabStore:
             with file_lock(lock):
                 return self._update_locked(path, closing, forgetting, fallback)
 
+    def replace_path(self, old, new=None):
+        """Follow a Git worktree move/removal without disturbing other windows' tabs."""
+        from environments import atomic_json, file_lock
+        directory = self.file.parent
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with (directory/'tabs.lock').open('a') as lock, file_lock(lock):
+            repos, active, recent = self.read()
+            def replace(items):
+                return list(dict.fromkeys(new if item == old else item for item in items if item != old or new))
+            repos, recent = replace(repos), replace(recent)
+            if active == old: active = new if new in repos else next(iter(repos), None)
+            atomic_json(self.file, dict(repos=repos, active=active, recent=recent))
+            return recent
+
     def _update_locked(self, path, closing, forgetting, fallback):
         repos, active, recent = self.read()
         if closing or forgetting:

@@ -23,7 +23,7 @@ from language import LanguageStore
 from tab_store import TabStore
 
 WEB = Path(__file__).resolve().parent / "web"
-ASSETS = {"/panes.js": "panes.js", "/": "index.html", "/app.js": "app.js", "/commands.js": "commands.js", "/style.css": "style.css",
+ASSETS = {"/worktrees.js":"worktrees.js", "/connections.js":"connections.js", "/panes.js": "panes.js", "/": "index.html", "/app.js": "app.js", "/commands.js": "commands.js", "/style.css": "style.css",
           "/icon.png": "icon.png", "/favicon.ico": "favicon.ico", "/context.js": "context.js", "/update.js": "update.js", "/environments.js": "environments.js", "/i18n.js": "i18n.js", "/i18n.json": "i18n.json"}
 
 
@@ -58,11 +58,19 @@ class Desk(ThreadingHTTPServer):
             try:
                 profile, native_path = environments.split_repo(path)
                 root = self.environments.call(profile, 'open', {'path': native_path})
+            except environments.RuntimeUnavailable:
+                # Saved tabs remain available while the selected runtime is offline.
+                self.repos[path] = (native_path, threading.Lock())
+                continue
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
                 continue
             if root == native_path:
                 self.repos[path] = (root, threading.Lock())
         self.active = active if active in self.repos else next(iter(self.repos), None)
+
+    def server_close(self):
+        self.environments.connections.close()
+        super().server_close()
 
     def remember(self, path, *, closing=False):
         try:
@@ -126,6 +134,23 @@ class Desk(ThreadingHTTPServer):
                              environmentName=self.environments.get(profile)['name'],
                              environmentPlatform=self.environments.get(profile)['platform'])
             return value
+
+    def worktree_action(self, identifier, data):
+        result = self.repo_call(identifier, 'worktree-action', data)
+        profile, _ = environments.split_repo(identifier)
+        old = new = None
+        if result['action'] in ('move', 'remove'):
+            old = environments.repo_id(profile, result.get('previous', result['path']))
+            new = environments.repo_id(profile, result['path']) if result['action'] == 'move' else None
+            with self.registry_lock:
+                try: self.recent = self.tabs.replace_path(old, new)
+                except OSError:
+                    self.tab_warning = '워크트리 작업은 완료했지만 탭 기록을 저장하지 못했습니다.'
+                    self.recent = [new if item == old else item for item in self.recent if item != old or new]
+                self.repos = {(new if key == old else key): ((result['path'], lock) if key == old else (root, lock))
+                              for key, (root, lock) in self.repos.items() if key != old or new}
+                if self.active == old: self.active = new if new in self.repos else next(iter(self.repos), None)
+        return dict(result=result, old=old, new=new, repos=list(self.repos), recent=self.recent)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -209,6 +234,19 @@ class Handler(BaseHTTPRequestHandler):
                     value = manager.call(d.get('profile', 'default'), action, d)
                 elif action == 'install': value = manager.install(d['kind'], d.get('directory', ''), d.get('distro', ''))
                 else: raise ValueError('환경 설정 작업을 확인하세요.')
+            elif self.path == '/api/connections':
+                manager = self.server.environments
+                action = d.get('action', 'status')
+                if action == 'configure': manager.connections.configure(d.get('settings'))
+                elif action in ('reconnect', 'acknowledge'):
+                    identifier = d.get('profile', 'default')
+                    manager.get(identifier)
+                    if action == 'reconnect': manager.connections.start(identifier, immediate=True)
+                    else: manager.connections.acknowledge(identifier)
+                elif action != 'status': raise ValueError('연결 작업을 확인하세요.')
+                value = manager.connections.snapshot()
+                for item in value['profiles']:
+                    item['name'] = manager.get(item['profile'])['name']
             elif self.path == "/api/directories":
                 value = self.server.environments.call(d.get('profile', 'default'), 'directories', d)
             elif self.path == "/api/open":
@@ -236,9 +274,11 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path == "/api/repos":
                 with self.server.registry_lock:
                     value = list(self.server.repos)
+            elif self.path == '/api/worktree-action':
+                value = self.server.worktree_action(d['repo'], d)
             else:
                 op = self.path.removeprefix('/api/')
-                if op not in ('state', 'locate-commit', 'switch-plan', 'detail', 'commit-context', 'rebase-plan', 'export', 'diff',
+                if op not in ('worktrees', 'state', 'locate-commit', 'switch-plan', 'detail', 'commit-context', 'rebase-plan', 'export', 'diff',
                               'conflict', 'resolve', 'urls', 'remote-websites', 'lines', 'lines-apply', 'action'):
                     return self.reply(404, {})
                 value = self.server.repo_call(d['repo'], op, d)
@@ -246,6 +286,10 @@ class Handler(BaseHTTPRequestHandler):
             if self.server.tab_warning:
                 response["warning"] = self.server.tab_warning
             self.reply(200, response)
+        except environments.RuntimeUnavailable as e:
+            self.reply(503, dict(error=str(e), code='environment_unavailable', profile=e.profile, detail=e.detail, outcomeUnknown=e.uncertain))
+        except environments.OutcomeUnconfirmed as e:
+            self.reply(409, dict(error=str(e), code='operation_unconfirmed'))
         except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as e:
             self.reply(400, {"error": str(e)})
 

@@ -17,8 +17,16 @@ import threading
 import uuid
 import zipfile
 
+from reconnect import Connections, OutcomeUnconfirmed, RuntimeUnavailable
+
+READ_OPS = frozenset(('ping', 'probe', 'open', 'directories', 'state', 'locate-commit', 'switch-plan', 'detail', 'diff', 'commit-context', 'rebase-plan', 'export', 'urls', 'remote-websites', 'conflict', 'lines', 'ssh-list', 'ssh-public', 'ssh-test', 'worktrees'))
+
 execution_settings = ContextVar('execution_settings', default={})
-SOURCES = ('gitdesk.py', 'partial.py', 'workspace_ops.py', 'commit_ops.py', 'environments.py', 'process_utils.py', 'desktop_actions.py', 'updater.py', 'language.py', 'web/i18n.json', 'windows/i18n.ps1', 'windows/desktop.ps1')
+SOURCES = ('reconnect.py', 'worktree_ops.py', 'gitdesk.py', 'partial.py', 'workspace_ops.py', 'commit_ops.py', 'environments.py', 'process_utils.py', 'desktop_actions.py', 'updater.py', 'language.py', 'web/i18n.json', 'windows/i18n.ps1', 'windows/desktop.ps1')
+
+
+def is_mutation(op, data):
+    return op not in READ_OPS and not (op == 'action' and data.get('op') in ('open_remote', 'terminal', 'explorer'))
 
 
 def state_root():
@@ -110,6 +118,7 @@ def settings(profile):
 
 def invoke(op, data, profile):
     """Executed entirely in the selected Python's OS, including all file reads."""
+    if op == 'ping': return True
     import gitdesk, partial, workspace_ops, commit_ops
     token = execution_settings.set(settings(profile))
     try:
@@ -133,6 +142,12 @@ def invoke(op, data, profile):
         root = gitdesk.repository(data.get('root', data.get('path')))
         if op == 'locate-commit': return gitdesk.locate_commit(root, data['rev'], data.get('count', 150))
         if op == 'switch-plan': return workspace_ops.switch_plan(root, data['name'])
+        if op == 'worktrees':
+            from worktree_ops import listing
+            return listing(root)
+        if op == 'worktree-action':
+            from worktree_ops import operate
+            return operate(root, data)
         if op == 'state': return gitdesk.state(root, data.get('count', 150))
         if op == 'detail': return gitdesk.detail(root, data['rev'], data.get('base'))
         if op == 'diff': return gitdesk.diff(root, data)
@@ -242,6 +257,7 @@ class Environments:
         self.payload = buf.getvalue()
         self.profiles = self.read()
         self._windows_root = None
+        self.connections = Connections(lambda identifier: self.execute(self.get(identifier), 'ping', {}), state_root()/'reconnect.json')
         self.default_git = native_tool('git')
         if os.name == 'nt' and 'default' not in self.profiles:
             try:
@@ -351,19 +367,41 @@ class Environments:
 
     def call(self, identifier, op, data):
         with self.lock: profile = self.get(identifier)
-        return self.execute(profile, op, data)
+        status = self.connections.entry(identifier)
+        write = is_mutation(op, data)
+        if op != 'probe' and status.get('state') in ('offline', 'reconnecting'):
+            raise RuntimeUnavailable(identifier, status.get('detail', ''))
+        if write and status.get('uncertain'):
+            raise OutcomeUnconfirmed('이전 작업의 완료 여부를 확인한 뒤 계속하세요.')
+        try:
+            result = self.execute(profile, op, data)
+        except RuntimeUnavailable as error:
+            self.connections.failed(identifier, error.detail, error.uncertain, dict(operation=data.get('op') or op, path=data.get('path') or data.get('root', '')))
+            raise
+        self.connections.success(identifier)
+        return result
 
     def execute(self, profile, op, data):
         if profile['kind'] == 'local' and os.path.normcase(profile.get('python') or sys.executable) == os.path.normcase(sys.executable):
             return invoke(op, data, profile)
-        from process_utils import run
+        from process_utils import ProcessTimeout, run
         request = json.dumps(dict(op=op, data=data, profile=profile), ensure_ascii=True).encode('ascii') + b'\n'
         payload = struct.pack('<I', len(self.payload)) + self.payload + request
-        timeout = 45 if op in ('probe', 'open', 'directories') else 660 if op in ('new', 'action') else 120
-        code, out, err = run(self.command(profile), data=payload, timeout=timeout, limit=32*1024*1024)
-        if code: raise ValueError('선택한 Python을 실행하지 못했습니다. 경로와 Windows/WSL 환경을 확인하세요. ' + err.decode(errors='replace')[:2000])
+        timeout = 5 if op == 'ping' else 45 if op in ('probe', 'open', 'directories') else 660 if op in ('new', 'action') else 120
+        identifier = profile.get('id', 'default')
+        uncertain = is_mutation(op, data)
+        try:
+            code, out, err = run(self.command(profile), data=payload, timeout=timeout, limit=32*1024*1024)
+        except FileNotFoundError:
+            raise  # A missing configured executable is not a transient disconnect.
+        except (OSError, ProcessTimeout, subprocess.SubprocessError) as error:
+            raise RuntimeUnavailable(identifier, str(error), uncertain) from error
+        if code:
+            raise RuntimeUnavailable(identifier, err.decode(errors='replace')[:2000] or 'Python worker exited', uncertain)
         try: reply = json.loads(out)
-        except ValueError as error: raise ValueError('실행 환경에서 올바른 응답을 받지 못했습니다. Python 3.9 이상인지 확인하세요.') from error
+        except ValueError as error: raise RuntimeUnavailable(identifier, '실행 환경에서 올바른 응답을 받지 못했습니다.', uncertain) from error
+        if not isinstance(reply, dict) or not ('value' in reply or 'error' in reply):
+            raise RuntimeUnavailable(identifier, '실행 환경에서 올바른 응답을 받지 못했습니다.', uncertain)
         if 'error' in reply: raise ValueError(reply['error'])
         return reply['value']
 

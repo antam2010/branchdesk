@@ -5,6 +5,10 @@ import subprocess
 import threading
 
 
+class ProcessTimeout(ValueError):
+    pass
+
+
 def stop(process):
     if process.poll() is not None:
         return
@@ -52,7 +56,7 @@ def run(command, *, data=None, env=None, cwd=None, timeout=90, limit=16*1024*102
                     return 0, bytes(buffers[0][:limit]) + '\n… 미리보기 한도에 도달했습니다.'.encode(), bytes(buffers[1][:limit])
                 raise ValueError('결과가 표시 한도를 초과했습니다.')
             if time.monotonic() >= deadline:
-                raise ValueError('응답 시간이 초과되었습니다. 상태를 새로고침해 주세요.')
+                raise ProcessTimeout('응답 시간이 초과되었습니다. 상태를 새로고침해 주세요.')
         if overflow.is_set():
             if preview and len(buffers[0]) > limit:
                 return 0, bytes(buffers[0][:limit]) + '\n… 미리보기 한도에 도달했습니다.'.encode(), bytes(buffers[1][:limit])

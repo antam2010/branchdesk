@@ -277,6 +277,7 @@ function showReferenceMenu(button, x, y) {
   const blocked = busy || s.progress ? L('진행 중인 작업을 먼저 마치세요.') : '';
   const entries = [[L('이 참조의 커밋 보기'), '', view], [L('이름 복사'), '', () => copyDesktopText(ref.name)], [L('SHA 값 복사'), '', () => copyDesktopText(ref.id)], null];
   if (ref.group === 'heads') {
+    entries.push([T('새 워크트리로 열기…'), blocked, () => exclusive(() => worktreeCreate(ref))]);
     entries.push(
       [L('체크아웃…'), blocked || (ref.name === s.branch ? L('현재 브랜치입니다.') : ''), () => exclusive(() => branchSwitchDialog(ref.name))],
       [L('이름 변경…'), blocked, () => {

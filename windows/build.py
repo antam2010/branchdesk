@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FILES = ["branchdesk.py", "tab_store.py", "gitdesk.py", "web/app.js", "web/panes.js", "web/index.html",
+FILES = ["reconnect.py", "worktree_ops.py", "web/worktrees.js", "web/connections.js", "branchdesk.py", "tab_store.py", "gitdesk.py", "web/app.js", "web/panes.js", "web/index.html",
          "web/style.css", "web/icon.png", "web/favicon.ico", "workspace_ops.py", "commit_ops.py", "partial.py", "web/commands.js", "web/context.js", "web/update.js", "updater.py", "windows/update.ps1", "windows/session.py", "environments.py", "process_utils.py", "web/environments.js", "windows/tools.ps1", "desktop_actions.py", "windows/desktop.ps1", "language.py", "web/i18n.js", "web/i18n.json", "windows/i18n.ps1"]
 
 

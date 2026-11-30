@@ -76,6 +76,7 @@ async function initializeLanguage() {
       document.querySelector('#foot-status').textContent = T('로컬 Git');
       if (scroll !== undefined && document.querySelector('.history')) document.querySelector('.history').scrollTop = scroll;
       if (typeof paintAppUpdate === 'function') paintAppUpdate();
+      if (typeof paintConnections === 'function') paintConnections();
     } catch (error) { select.value = previous; notice(error.message, true); }
     finally { select.disabled = false; }
   };

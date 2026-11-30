@@ -415,6 +415,98 @@ def run(base):
                 page.reload()
                 expect(loc('.repo-tab')).to_have_count(1)
                 assert profile_repo not in page.evaluate("api('recent')")
+                # Worktree management creates attached branches, moves tabs, and protects changes.
+                linked = base/'UI linked 한글'; moved = base/'UI moved 한글'
+                tool('worktrees')
+                expect(loc('#worktrees-dialog')).to_be_visible()
+                expect(loc('.worktree-row')).to_have_count(1)
+                expect(loc('.worktree-row [data-wt="remove"]')).to_be_disabled()
+                click('#worktrees-add')
+                fill('#wt-path',linked);fill('#wt-branch','feature/ui-worktree');submit()
+                expect(loc('.head-branch')).to_have_text('feature/ui-worktree')
+                expect(loc('.repo-tab')).to_have_count(2)
+                assert git('worktree','list','--porcelain').find(str(linked))>=0
+                (linked/'keep.txt').write_text('keep on move\n')
+                click('[data-tab="0"]');tool('worktrees')
+                row=loc('.worktree-row').filter(has_text=str(linked))
+                expect(row.locator('[data-wt="remove"]')).to_be_disabled()
+                row.locator('[data-wt="lock"]').click()
+                expect(row.locator('[data-wt="move"]')).to_be_disabled()
+                row.locator('[data-wt="unlock"]').click()
+                row.locator('[data-wt="move"]').click()
+                fill('#wt-destination',moved);submit()
+                expect(loc('#worktrees-dialog')).to_be_visible()
+                assert (moved/'keep.txt').read_text()=='keep on move\n'
+                page.screenshot(path=str(ROOT.parent/'branchdesk-worktrees.png'))
+                assert str(moved) in page.evaluate('repos') and str(linked) not in page.evaluate('repos')
+                (moved/'keep.txt').unlink();click('#worktrees-refresh')
+                row=loc('.worktree-row').filter(has_text=str(moved))
+                row.locator('[data-wt="remove"]').click()
+                expect(loc('#confirm')).to_be_disabled();loc('#wt-confirm').check();submit()
+                expect(loc('.worktree-row')).to_have_count(1)
+                expect(loc('.repo-tab')).to_have_count(1)
+                assert not moved.exists() and 'feature/ui-worktree' in git('branch','--format=%(refname:short)')
+                click('#worktrees-close')
+                loc('[data-ref]').filter(has_text='main').first.click(button='right')
+                page.get_by_role('menuitem',name='새 워크트리로 열기…',exact=True).click()
+                expect(loc('#dialog-title')).to_have_text('워크트리 만들기');click('#cancel')
+                click('#environment-open');click('#reconnect-settings > summary')
+                fill('#reconnect-interval',1);click('#reconnect-save')
+                expect(loc('#toast')).to_contain_text('재연결 설정을 저장했습니다')
+                assert page.evaluate("api('connections').then(value=>value.settings.interval)")==1
+                click('#environment-close')
+                # Simulate a lost worker response. Actual reconnect scheduling is covered in Python.
+                connection_mock={'settings':{'enabled':True,'interval':1,'attempts':3},'profiles':[]}
+                state_requests=[];write_requests=[]
+                def connection_api(route):
+                    data=route.request.post_data_json
+                    if data.get('action')=='reconnect':connection_mock['profiles'][0]['state']='connected'
+                    if data.get('action')=='acknowledge':connection_mock['profiles'][0]['uncertain']=False
+                    route.fulfill(json={'value':connection_mock})
+                def unavailable(unknown=False):
+                    connection_mock['profiles']=[{'profile':'default','name':'Test WSL','state':'reconnecting','attempt':1,'uncertain':unknown,'detail':'simulated WSL pipe closed'}]
+                    return dict(error='실행 환경 연결이 끊겼습니다.',code='environment_unavailable',profile='default',detail='simulated WSL pipe closed',outcomeUnknown=unknown)
+                def lost_state(route):
+                    state_requests.append(route.request.post_data_json)
+                    if len(state_requests)==1:route.fulfill(status=503,json=unavailable())
+                    else:route.continue_()
+                page.route('**/api/connections',connection_api)
+                page.route('**/api/state',lost_state)
+                click('#go-work');fill('#message','keep my reconnect draft')
+                original_tabs=page.evaluate('repos.slice()');tool('refresh')
+                expect(loc('#connection-status')).to_contain_text('재연결 중')
+                expect(loc('#message')).to_have_value('keep my reconnect draft')
+                page.screenshot(path=str(ROOT.parent/'branchdesk-reconnect.png'))
+                expect(loc('#dialog')).not_to_be_visible()
+                assert page.evaluate('repos')==original_tabs
+                connection_mock['profiles'][0]['state']='offline'
+                expect(loc('[data-reconnect="default"]')).to_be_enabled()
+                click('[data-reconnect="default"]')
+                expect(loc('#connection-status')).not_to_be_visible()
+                expect(loc('#message')).to_have_value('keep my reconnect draft')
+                expect(loc('[data-tool="commit"]')).to_be_enabled()
+                assert len(state_requests)==2
+                page.unroute('**/api/state',lost_state)
+                (repo/'retry-write.txt').write_text('staged\n');git('add','retry-write.txt')
+                tool('refresh');fill('#message','do not repeat this commit')
+                def lost_write(route):
+                    write_requests.append(route.request.post_data_json)
+                    route.fulfill(status=503,json=unavailable(True))
+                page.route('**/api/action',lost_write)
+                before_retry=git('rev-parse','HEAD');click('#do-commit')
+                expect(loc('#connection-status')).to_contain_text('자동으로 다시 실행하지 않습니다')
+                connection_mock['profiles'][0]['state']='offline'
+                expect(loc('[data-reconnect="default"]')).to_be_enabled();click('[data-reconnect="default"]')
+                expect(loc('[data-connection-ack="default"]')).to_be_visible()
+                expect(loc('#do-commit')).to_be_disabled()
+                expect(loc('#message')).to_have_value('do not repeat this commit')
+                assert len(write_requests)==1 and git('rev-parse','HEAD')==before_retry
+                click('[data-connection-ack="default"]')
+                expect(loc('#connection-status')).not_to_be_visible()
+                expect(loc('#do-commit')).to_be_enabled()
+                page.unroute('**/api/action',lost_write);page.unroute('**/api/connections',connection_api)
+                git('restore','--staged','retry-write.txt');(repo/'retry-write.txt').unlink()
+                fill('#message','');tool('refresh')
                 # Language changes translate UI only, preserve drafts/data, and survive reloads.
                 (repo/'커밋.txt').write_text('원격 사용자 내용\n')
                 git('add','커밋.txt'); git('commit','-m','브랜치')
@@ -438,6 +530,9 @@ def run(base):
                 expect(loc('#app-update-title')).to_have_text('App update')
                 assert not __import__('re').search('[가-힣]',loc('#app-update-dialog').inner_text())
                 click('#app-update-close')
+                tool('worktrees')
+                expect(loc('#worktrees-title')).to_have_text('Manage worktrees')
+                click('#worktrees-close')
                 click('#go-log')
                 loc('[data-ref]').filter(has_text='원격').dblclick()
                 expect(loc('#dialog-title')).to_have_text('Confirm branch change')
@@ -470,6 +565,9 @@ def run(base):
                 expect(loc('[data-tool="remote"]')).to_have_text('リモート')
                 expect(loc('[data-ref]').filter(has_text='원격')).to_be_visible()
                 expect(loc('.logrow').filter(has_text='브랜치')).to_be_visible()
+                tool('worktrees')
+                expect(loc('#worktrees-title')).to_have_text('ワークツリーの管理')
+                click('#worktrees-close')
                 click('#add')
                 expect(loc('#dialog-title')).to_have_text('リポジトリ')
                 assert not __import__('re').search('[가-힣]',loc('#dialog').evaluate("element => {const copy=element.cloneNode(true);copy.querySelectorAll('[data-recent]').forEach(node=>node.remove());return copy.textContent;}"))
@@ -479,7 +577,7 @@ def run(base):
                 expect(loc('html')).to_have_attribute('lang','ko')
                 expect(loc('[data-tool="remote"]')).to_have_text('원격')
                 assert not errors,errors
-                print("PASS Chromium: branch single-click reveal and double-click checkout confirmation, new/empty file previews, remote webpage selection, desktop-open feedback, environment setup, menus/clipboard, Git workflows, app updates, three interface languages, preserved user data/drafts, and Home navigation (native Windows launches mocked).",flush=True)
+                print("PASS Chromium: branch single-click reveal and double-click checkout confirmation, new/empty file previews, remote webpage selection, desktop-open feedback, environment setup, menus/clipboard, Git workflows, app updates, three interface languages, preserved user data/drafts, Home navigation, worktree management, and reconnect/write-result safeguards (native Windows launches mocked).",flush=True)
             except Exception:
                 print(page.locator("body").inner_text()[-3500:],flush=True)
                 print("Page errors:",errors,flush=True)

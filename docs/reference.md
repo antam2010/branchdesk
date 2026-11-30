@@ -167,3 +167,23 @@ The update-helper regression test uses real PowerShell and temporary files to ch
 ```
 
 Close other Branchdesk windows before the placement test. It checks normal position/size, maximized restart, and closing while minimized, then restores the previous placement file. Actual Windows installation, foreground activation, multi-monitor placement, and update restart need Windows testing; they are not executed by the Linux tests.
+## Worktree management and reconnect
+
+### Work on multiple branches with worktrees
+
+Click **Worktrees** to see the folders, branches, and change status attached to the repository. Worktree management requires **Git 2.36 or later** in the selected environment.
+
+1. Choose **Create worktree**, enter a new folder and branch name, or select an existing branch that no other worktree is using.
+2. The new worktree opens in its own tab. You can also right-click a branch and choose **Open in a new worktree…**.
+3. Use **Open** to visit a worktree or **Move** to relocate it. Open tabs, recent paths, and commit-message drafts follow the new path.
+4. Use **Lock / Unlock** to prevent or permit moving/removing a linked worktree. **Remove** deletes the actual folder and its files while keeping the branch. Main/current/locked worktrees and worktrees with uncommitted changes cannot be removed. Manage the current worktree from another tab.
+
+If a folder has already disappeared, **Remove stale entry** cleans up that worktree's registration. Use Windows paths for Windows repositories and paths in the same distribution for WSL repositories.
+
+## When the WSL connection drops
+
+The app shares one reconnect loop across tabs using the same environment. It retries **up to 3 times at a 3-second interval** by default. In **Environments → Connection recovery settings**, disable automatic reconnect or set the interval to **1–60 seconds**. The setting survives restarts. If recovery fails, use **Reconnect** to try again. The app does not forcibly shut down WSL or switch to a different execution environment.
+
+Tabs, the current view, and commit drafts stay available, and tabs in other environments remain usable. On recovery, the affected repository's state reloads. Connection failures are distinguished from deleted repository folders.
+
+If a response is lost during a commit, merge, pull, push, or worktree action, the command is not repeated automatically. After recovery, check history, file status, the worktree list, and remote results where relevant, then click **I checked the operation result**. Further changes in that environment are blocked until this acknowledgement to avoid duplicate execution. If the app's own Python host runs inside WSL, terminating WSL can also stop the app; this recovery flow assumes the app remains running on Windows.
