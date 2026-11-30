@@ -19,7 +19,7 @@ import zipfile
 
 from reconnect import Connections, OutcomeUnconfirmed, RuntimeUnavailable
 
-READ_OPS = frozenset(('ping', 'probe', 'open', 'directories', 'state', 'locate-commit', 'switch-plan', 'detail', 'diff', 'commit-context', 'rebase-plan', 'export', 'urls', 'remote-websites', 'conflict', 'lines', 'ssh-list', 'ssh-public', 'ssh-test', 'worktrees'))
+READ_OPS = frozenset(('ping', 'probe', 'open', 'directories', 'state', 'locate-commit', 'switch-plan', 'detail', 'diff', 'commit-context', 'rebase-plan', 'export', 'urls', 'remote-websites', 'conflict', 'lines', 'ssh-list', 'ssh-public', 'ssh-test', 'worktrees', 'operation-before', 'operation-result', 'stash-preview', 'reflog'))
 
 execution_settings = ContextVar('execution_settings', default={})
 SOURCES = ('reconnect.py', 'worktree_ops.py', 'gitdesk.py', 'partial.py', 'workspace_ops.py', 'commit_ops.py', 'environments.py', 'process_utils.py', 'desktop_actions.py', 'updater.py', 'language.py', 'web/i18n.json', 'windows/i18n.ps1', 'windows/desktop.ps1')
@@ -148,6 +148,8 @@ def invoke(op, data, profile):
         if op == 'worktree-action':
             from worktree_ops import operate
             return operate(root, data)
+        if op in ('operation-before', 'operation-result', 'stash-preview', 'reflog'):
+            return gitdesk.recovery_view(root, op, data)
         if op == 'state': return gitdesk.state(root, data.get('count', 150))
         if op == 'detail': return gitdesk.detail(root, data['rev'], data.get('base'))
         if op == 'diff': return gitdesk.diff(root, data)
@@ -352,8 +354,10 @@ class Environments:
                      "os.name=='nt' and (__import__('msvcrt').setmode(sys.stdin.fileno(),os.O_BINARY),__import__('msvcrt').setmode(sys.stdout.fileno(),os.O_BINARY));"
                      'n=struct.unpack("<I",sys.stdin.buffer.read(4))[0];'
                      'd=tempfile.TemporaryDirectory(prefix="branchdesk-worker-");'
-                     'z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read(n)));z.extractall(d.name);z.close();'
-                     'sys.path.insert(0,d.name);import environments;environments.worker_main();d.cleanup()')
+                     'p=os.path.join(d.name,"worker.zip");open(p,"wb").write(sys.stdin.buffer.read(n));'
+                     'z=zipfile.ZipFile(p);[z.extract(f,d.name) for f in z.namelist() if "/" in f];z.close();'
+                     'os.environ["BRANCHDESK_WORKER_ASSETS"]=d.name;'
+                     'sys.path.insert(0,p);import environments;environments.worker_main();d.cleanup()')
         command = [python, '-I', '-u', '-c', bootstrap]
         if profile['kind'] == 'wsl':
             distro = profile.get('distro', '')
@@ -373,16 +377,25 @@ class Environments:
             raise RuntimeUnavailable(identifier, status.get('detail', ''))
         if write and status.get('uncertain'):
             raise OutcomeUnconfirmed('이전 작업의 완료 여부를 확인한 뒤 계속하세요.')
+        context = dict(operation=data.get('op') or op, path=data.get('root') or data.get('path', ''))
+        if op == 'action' and data.get('root') and write:
+            try:
+                context['before'] = self.execute(profile, 'operation-before', data)
+            except RuntimeUnavailable as error:
+                self.connections.failed(identifier, error.detail)
+                raise
+            if data.get('op') == 'push':
+                context.update(remote=data.get('remote'), target=data.get('target'))
         try:
             result = self.execute(profile, op, data)
         except RuntimeUnavailable as error:
-            self.connections.failed(identifier, error.detail, error.uncertain, dict(operation=data.get('op') or op, path=data.get('path') or data.get('root', '')))
+            self.connections.failed(identifier, error.detail, error.uncertain, context)
             raise
         self.connections.success(identifier)
         return result
 
     def execute(self, profile, op, data):
-        if profile['kind'] == 'local' and os.path.normcase(profile.get('python') or sys.executable) == os.path.normcase(sys.executable):
+        if (profile['kind'] == 'local' or (profile['kind'] == 'windows' and os.name == 'nt')) and os.path.normcase(os.path.realpath(profile.get('python') or sys.executable)) == os.path.normcase(os.path.realpath(sys.executable)):
             return invoke(op, data, profile)
         from process_utils import ProcessTimeout, run
         request = json.dumps(dict(op=op, data=data, profile=profile), ensure_ascii=True).encode('ascii') + b'\n'

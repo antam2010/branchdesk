@@ -37,7 +37,8 @@ def listing(root):
                    prunable='prunable' in record, dirty=None, progress='', problem='')
         if exists and not row['bare']:
             try:
-                row.update(dirty=len(changes(Path(path))), progress=in_progress(Path(path)))
+                row.update(dirty=len(changes(Path(path))), progress=in_progress(Path(path)),
+                           ignored=fields(git(path, 'ls-files', '--others', '--ignored', '--exclude-standard', '-z')))
             except (ValueError, OSError) as error: row['problem'] = str(error)
         # Pin destructive confirmation to the registered path, branch, tip, and status.
         row['stamp'] = hashlib.sha256(json.dumps(row, sort_keys=True, ensure_ascii=True).encode()).hexdigest()
@@ -79,7 +80,7 @@ def operate(root, data):
                 git(root, 'worktree', 'add', '--', str(target), name, timeout=120)
             else: raise GitError('워크트리 생성 방식을 확인하세요.')
             return dict(action=action, path=str(target))
-        if action not in ('move', 'remove', 'lock', 'unlock'):
+        if action not in ('move', 'remove', 'lock', 'unlock', 'repair'):
             raise GitError('워크트리 작업을 확인하세요.')
         target = next((row for row in listing(root) if row['path'] == data.get('path')), None)
         if not target: raise GitError('등록된 워크트리를 선택하세요.')
@@ -87,6 +88,25 @@ def operate(root, data):
         if target['main'] or target['current'] or target['bare']:
             raise GitError('기본 또는 현재 워크트리는 이 작업의 대상이 될 수 없습니다.')
         path = target['path']
+        if action == 'repair':
+            if not target['missing']:
+                raise GitError('폴더가 사라진 워크트리를 선택하세요.')
+            raw = data.get('destination')
+            if not isinstance(raw, str) or not raw.strip():
+                raise GitError('워크트리 경로를 확인하세요.')
+            new_path = Path(raw).expanduser().resolve(strict=True)
+            pointer = (new_path / '.git').read_text(encoding='utf-8').strip()
+            prefix = 'gitdir: '
+            if not pointer.startswith(prefix):
+                raise GitError('워크트리 연결 정보를 확인하세요.')
+            admin = (new_path / pointer[len(prefix):]).resolve()
+            if admin.parent != (common / 'worktrees').resolve():
+                raise GitError('같은 저장소의 워크트리 폴더를 선택하세요.')
+            old_link = Path((admin / 'gitdir').read_text(encoding='utf-8').strip())
+            if (admin / old_link).resolve() != (Path(path) / '.git').resolve():
+                raise GitError('기존 워크트리와 일치하는 폴더를 선택하세요.')
+            git(root, 'worktree', 'repair', '--', str(new_path))
+            return dict(action=action, path=str(new_path), previous=path)
         if action == 'lock':
             git(root, 'worktree', 'lock', '--', path)
         elif action == 'unlock':
@@ -95,6 +115,8 @@ def operate(root, data):
             if target['locked']: raise GitError('잠긴 워크트리입니다. 잠금을 해제한 뒤 다시 시도하세요.')
             if target['problem'] or target['progress']: raise GitError('진행 중인 Git 작업과 워크트리 상태를 먼저 확인하세요.')
             if action == 'remove':
+                if target.get('ignored'):
+                    raise GitError('Git 무시 파일을 먼저 옮기세요. ' + ', '.join(target['ignored'][:5]))
                 if target['dirty']: raise GitError('변경 파일이 있습니다. 커밋하거나 보관한 뒤 삭제하세요.')
                 if data.get('confirm') is not True: raise GitError('워크트리 폴더 삭제를 확인하세요.')
                 git(root, 'worktree', 'remove', '--', path, timeout=120)

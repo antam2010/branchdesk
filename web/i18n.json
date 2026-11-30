@@ -752,7 +752,22 @@
     "현재 저장소와 같은 실행 환경의 새 폴더 경로를 입력하세요.": "Enter a new folder path in the same execution environment as this repository.",
     "현재 탭": "Current tab",
     "워크트리 관리를 사용하려면 Git을 업데이트하세요.": "Update Git to use worktree management.",
-    "워크트리 관리는 Git 2.36 이상이 필요합니다. Git을 업데이트하세요.": "Worktree management requires Git 2.36 or later. Update Git."
+    "워크트리 관리는 Git 2.36 이상이 필요합니다. Git을 업데이트하세요.": "Worktree management requires Git 2.36 or later. Update Git.",
+    "Git 무시 파일": "Ignored files",
+    "경로 복구": "Repair path",
+    "옮긴 워크트리 폴더": "Moved worktree folder",
+    "작업 결과 비교": "Compare operation result",
+    "작업 전": "Before operation",
+    "재연결 후": "After reconnect",
+    "원격 상태를 확인하지 못했습니다.": "Could not read the remote state.",
+    "스태시 미리보기": "Preview stash",
+    "변경 파일과 diff를 확인합니다.": "Review changed files and their diff.",
+    "Git 무시 파일을 먼저 옮기세요.": "Move ignored files elsewhere first.",
+    "폴더가 사라진 워크트리를 선택하세요.": "Select a worktree whose folder is missing.",
+    "워크트리 연결 정보를 확인하세요.": "Check the worktree registration.",
+    "같은 저장소의 워크트리 폴더를 선택하세요.": "Select a worktree from the same repository.",
+    "기존 워크트리와 일치하는 폴더를 선택하세요.": "Select the folder that matches the original worktree.",
+    "비교할 이전 상태가 없습니다.": "The pre-operation state is unavailable."
   },
   "ja": {
     "(기본)": "（既定）",
@@ -1507,6 +1522,21 @@
     "현재 저장소와 같은 실행 환경의 새 폴더 경로를 입력하세요.": "このリポジトリと同じ実行環境にある、新しいフォルダーのパスを入力してください。",
     "현재 탭": "現在のタブ",
     "워크트리 관리를 사용하려면 Git을 업데이트하세요.": "ワークツリーの管理を使うには Git を更新してください。",
-    "워크트리 관리는 Git 2.36 이상이 필요합니다. Git을 업데이트하세요.": "ワークツリーの管理には Git 2.36 以降が必要です。Git を更新してください。"
+    "워크트리 관리는 Git 2.36 이상이 필요합니다. Git을 업데이트하세요.": "ワークツリーの管理には Git 2.36 以降が必要です。Git を更新してください。",
+    "Git 무시 파일": "無視ファイル",
+    "경로 복구": "パスを修復",
+    "옮긴 워크트리 폴더": "移動したワークツリーフォルダー",
+    "작업 결과 비교": "操作結果を比較",
+    "작업 전": "操作前",
+    "재연결 후": "再接続後",
+    "원격 상태를 확인하지 못했습니다.": "リモートの状態を確認できませんでした。",
+    "스태시 미리보기": "スタッシュをプレビュー",
+    "변경 파일과 diff를 확인합니다.": "変更ファイルと差分を確認します。",
+    "Git 무시 파일을 먼저 옮기세요.": "無視ファイルを先に別の場所へ移動してください。",
+    "폴더가 사라진 워크트리를 선택하세요.": "フォルダーが見つからないワークツリーを選択してください。",
+    "워크트리 연결 정보를 확인하세요.": "ワークツリーの登録情報を確認してください。",
+    "같은 저장소의 워크트리 폴더를 선택하세요.": "同じリポジトリのワークツリーを選択してください。",
+    "기존 워크트리와 일치하는 폴더를 선택하세요.": "元のワークツリーと一致するフォルダーを選択してください。",
+    "비교할 이전 상태가 없습니다.": "操作前の状態がありません。"
   }
 }

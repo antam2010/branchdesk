@@ -10,9 +10,9 @@ async function loadWorktrees() {
   $('#worktrees-location').textContent = environmentRepoPath(worktreeRepo);
   $('#worktrees-list').innerHTML = worktreeRows.map((row, index) => {
     const restricted = row.main || row.current || row.bare;
-    const labels = [row.main ? T('기본 워크트리') : '', row.current ? T('현재 탭') : '', row.locked ? T('잠김') : '', row.missing ? T('폴더 없음') : '', row.dirty ? T('변경 파일 {count}개', {count:row.dirty}) : row.dirty === 0 ? T('변경 없음') : '', row.progress, row.problem].filter(Boolean);
+    const labels = [row.main ? T('기본 워크트리') : '', row.current ? T('현재 탭') : '', row.locked ? T('잠김') : '', row.missing ? T('폴더 없음') : '', row.dirty ? T('변경 파일 {count}개', {count:row.dirty}) : row.dirty === 0 ? T('변경 없음') : '', row.progress, row.problem, row.ignored?.length ? T('Git 무시 파일') + ': ' + row.ignored.slice(0,5).join(', ') : ''].filter(Boolean);
     const button = (action, label, disabled=false) => '<button type="button" data-wt="'+action+'" data-wt-index="'+index+'" '+(disabled?'disabled':'')+'>'+esc(label)+'</button>';
-    return '<article class="worktree-row"><strong>'+esc(row.branch || T('분리된 HEAD'))+'</strong><code>'+esc(row.path)+'</code><small>'+esc(labels.join(' · '))+'</small><div>'+button('open',T('열기'),row.missing || row.bare)+button('move',T('이동'),restricted || row.locked || row.missing || !!row.problem || !!row.progress)+button(row.locked?'unlock':'lock',row.locked?T('잠금 해제'):T('잠금'),restricted)+button('remove',row.missing?T('연결 정리'):T('삭제'),restricted || row.locked || !!row.dirty || !!row.problem || !!row.progress)+'</div></article>';
+    return '<article class="worktree-row"><strong>'+esc(row.branch || T('분리된 HEAD'))+'</strong><code>'+esc(row.path)+'</code><small>'+esc(labels.join(' · '))+'</small><div>'+button('open',T('열기'),row.missing || row.bare)+button('move',T('이동'),restricted || row.locked || row.missing || !!row.problem || !!row.progress)+button(row.locked?'unlock':'lock',row.locked?T('잠금 해제'):T('잠금'),restricted)+button('repair',T('경로 복구'),!row.missing || restricted)+button('remove',row.missing?T('연결 정리'):T('삭제'),restricted || row.locked || !!row.ignored?.length || !!row.dirty || !!row.problem || !!row.progress)+'</div></article>';
   }).join('');
 }
 async function worktreeCreate(reference=null) {
@@ -58,7 +58,9 @@ $('#worktrees-list').onclick = event => {
   });
   if (action==='lock' || action==='unlock') return exclusive(()=>runWorktreeAction(row,action));
   $('#worktrees-dialog').close();
-  if (action==='move') {
+  if (action==='repair') {
+    dialog(T('경로 복구'),info(row.path)+textField('wt-destination',T('옮긴 워크트리 폴더')),T('경로 복구'),()=>runWorktreeAction(row,action,{destination:valueOf('wt-destination')}));
+  } else if (action==='move') {
     dialog(T('워크트리 이동'),info(row.path)+textField('wt-destination',T('새 워크트리 폴더'))+info(T('열린 탭과 경로 기록도 새 위치로 바뀝니다.')),T('이동'),()=>runWorktreeAction(row,action,{destination:valueOf('wt-destination')}));
   } else {
     dialog(T('워크트리 삭제'),info(row.path)+info(T('워크트리 폴더와 안의 파일을 삭제합니다. 브랜치는 유지합니다.'))+checkField('wt-confirm',T('이 경로의 워크트리를 삭제합니다.')),T('삭제'),()=>runWorktreeAction(row,action,{confirm:checked('wt-confirm')}));

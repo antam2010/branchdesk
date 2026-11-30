@@ -139,9 +139,9 @@ class Desk(ThreadingHTTPServer):
         result = self.repo_call(identifier, 'worktree-action', data)
         profile, _ = environments.split_repo(identifier)
         old = new = None
-        if result['action'] in ('move', 'remove'):
+        if result['action'] in ('move', 'repair', 'remove'):
             old = environments.repo_id(profile, result.get('previous', result['path']))
-            new = environments.repo_id(profile, result['path']) if result['action'] == 'move' else None
+            new = environments.repo_id(profile, result['path']) if result['action'] in ('move', 'repair') else None
             with self.registry_lock:
                 try: self.recent = self.tabs.replace_path(old, new)
                 except OSError:
@@ -238,11 +238,17 @@ class Handler(BaseHTTPRequestHandler):
                 manager = self.server.environments
                 action = d.get('action', 'status')
                 if action == 'configure': manager.connections.configure(d.get('settings'))
-                elif action in ('reconnect', 'acknowledge'):
+                elif action in ('reconnect', 'acknowledge', 'inspect'):
                     identifier = d.get('profile', 'default')
                     manager.get(identifier)
                     if action == 'reconnect': manager.connections.start(identifier, immediate=True)
-                    else: manager.connections.acknowledge(identifier)
+                    elif action == 'acknowledge': manager.connections.acknowledge(identifier)
+                    else:
+                        entry = manager.connections.entry(identifier)
+                        if not entry.get('uncertain') or not entry.get('before'):
+                            raise ValueError('비교할 이전 상태가 없습니다.')
+                        after = manager.call(identifier, 'operation-result', dict(root=entry['path'], remote=entry.get('remote'), target=entry.get('target')))
+                        return self.reply(200, {'value': dict(before=entry['before'], after=after)})
                 elif action != 'status': raise ValueError('연결 작업을 확인하세요.')
                 value = manager.connections.snapshot()
                 for item in value['profiles']:
@@ -278,7 +284,7 @@ class Handler(BaseHTTPRequestHandler):
                 value = self.server.worktree_action(d['repo'], d)
             else:
                 op = self.path.removeprefix('/api/')
-                if op not in ('worktrees', 'state', 'locate-commit', 'switch-plan', 'detail', 'commit-context', 'rebase-plan', 'export', 'diff',
+                if op not in ('worktrees', 'stash-preview', 'reflog', 'state', 'locate-commit', 'switch-plan', 'detail', 'commit-context', 'rebase-plan', 'export', 'diff',
                               'conflict', 'resolve', 'urls', 'remote-websites', 'lines', 'lines-apply', 'action'):
                     return self.reply(404, {})
                 value = self.server.repo_call(d['repo'], op, d)

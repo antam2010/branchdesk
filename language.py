@@ -30,6 +30,6 @@ class LanguageStore:
 
 
 def copy_windows_translations(destination):
-    root = Path(__file__).resolve().parent
+    root = Path(os.environ.get('BRANCHDESK_WORKER_ASSETS', Path(__file__).resolve().parent))
     shutil.copyfile(root/'windows/i18n.ps1', Path(destination)/'i18n.ps1')
     shutil.copyfile(root/'web/i18n.json', Path(destination)/'i18n.json')

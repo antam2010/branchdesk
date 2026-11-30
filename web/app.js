@@ -9,6 +9,7 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({
   "'": "&#39;"
 })[c]);
 const paths = {
+  reflog: "M3 12a9 9 0 1 1 9 9 M3 5v7h7 M12 7v6l4 2",
   worktrees: "M3 3h7v7H3z M14 14h7v7h-7z M6 10v7h8 M10 6h7v8",
   home: "M3 11 12 3l9 8 M5 10v11h14V10 M9 21v-7h6v7",
   branch: "M6 4v13m0-4c7 0 11-2 11-7 M8 4a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M8 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0 M19 4a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
@@ -126,7 +127,7 @@ function chrome() {
   $("#tabs").innerHTML = '<button id="home-open" class="home-tab ' + (showingHome || !s ? 'active' : '') + '" title="' + esc(L("홈 화면에서 최근 저장소 열기")) + '">' + icon("home") + esc(L("홈")) + '</button>' + repos.map((p, i) => '<button class="repo-tab ' + (p === repo && !showingHome ? 'active' : '') + '" data-tab="' + i + '" title="' + esc(environmentRepoPath(p)) + '">' + icon("repo") + esc(environmentRepoName(p)) + '</button><button class="close-tab" data-close="' + i + '" aria-label="' + esc(p) + L(' 탭 닫기">×</button>')).join("") + '<button class="add-tab" id="add">' + icon("plus") + L('저장소 열기</button>');
   const off = showingHome || !s,
     remote = off || !s.remotes.length;
-  $("#toolbar").innerHTML = tool("commit", L("커밋"), off) + '<span class="separator"></span>' + tool("pull", L("풀"), remote) + tool("push", L("푸시"), remote) + tool("fetch", L("페치"), remote) + '<span class="separator"></span>' + tool("worktrees", T("워크트리"), off || !s.head) + tool("branch", L("브랜치"), off || !s.head) + tool("merge", L("병합"), off || !s.branch || !s.refs.some(r => r.group === "heads" && r.name !== s.branch)) + tool("stash", L("스태시"), off || !s.head || !s.changes.length) + tool("tag", L("태그"), off || !s.head) + tool("flow", "Git Flow", off || !s.head) + tool("remote", L("원격"), remote) + tool("settings", L("원격 설정"), off) + tool("terminal", L("터미널"), off) + tool("folder", L("탐색기"), off) + '<span class="push-right"></span>' + tool("refresh", L("새로고침"), off);
+  $("#toolbar").innerHTML = tool("commit", L("커밋"), off) + '<span class="separator"></span>' + tool("pull", L("풀"), remote) + tool("push", L("푸시"), remote) + tool("fetch", L("페치"), remote) + '<span class="separator"></span>' + tool("reflog", "Reflog", off || !s.head) + tool("worktrees", T("워크트리"), off || !s.head) + tool("branch", L("브랜치"), off || !s.head) + tool("merge", L("병합"), off || !s.branch || !s.refs.some(r => r.group === "heads" && r.name !== s.branch)) + tool("stash", L("스태시"), off || !s.head || !s.changes.length) + tool("tag", L("태그"), off || !s.head) + tool("flow", "Git Flow", off || !s.head) + tool("remote", L("원격"), remote) + tool("settings", L("원격 설정"), off) + tool("terminal", L("터미널"), off) + tool("folder", L("탐색기"), off) + '<span class="push-right"></span>' + tool("refresh", L("새로고침"), off);
   $("#go-log").innerHTML = icon("history") + L("히스토리");
   $("#go-work").innerHTML = icon("files") + L('파일 상태<span class="count">') + (s?.changes.length ?? 0) + '</span>';
   $("#go-log").className = !off && mode === "history" ? "active-nav" : "";
@@ -551,6 +552,10 @@ function clickAction(e) {
   const el = e.target.closest("button");
   if (!el || busy) return;
   const d = el.dataset;
+  if (d.tool === "reflog") return exclusive(async () => {
+    const entries = await api('reflog');
+    dialog('HEAD reflog', '<pre>'+esc(entries.map(row=>row.head+'  '+row.selector+'  '+row.message).join('\n'))+'</pre>',T('닫기'),()=>{});
+  });
   if (d.tool === "worktrees") return exclusive(openWorktreeManager);
   if (el.id === "home-open") return exclusive(showHome);
   if (d.forget !== undefined) return exclusive(() => forgetRepository(d.forget));

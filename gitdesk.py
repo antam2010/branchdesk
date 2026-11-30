@@ -134,6 +134,33 @@ def detail(root, rev, base=None):
     return dict(message=msg, files=[dict(code=k, path=v) for k, v in zip(raw[::2], raw[1::2])])
 
 
+def recovery_view(root, op, data):
+    from workspace_ops import in_progress, valid_ref
+    if op == 'reflog':
+        raw = fields(git(root, 'reflog', 'show', '-100', '-z', '--format=%H%x00%gd%x00%gs', 'HEAD'))
+        return [dict(head=h, selector=s, message=m) for h,s,m in zip(raw[::3],raw[1::3],raw[2::3])]
+    if op == 'stash-preview':
+        oid = data.get('id')
+        if oid not in fields(git(root, 'stash', 'list', '-z', '--format=%H')):
+            raise GitError('스태시 목록을 새로고침해 주세요.')
+        args = ('stash', 'show', '--include-untracked')
+        return dict(files=fields(git(root, *args, '--name-only', '-z', oid)),
+                    patch=decode(git(root, *args, '-p', oid, limit=DIFF_LIMIT, preview=True)))
+    result = dict(head=line(git(root, 'rev-parse','--verify','--quiet','HEAD',allowed=(0,1))),
+                  branch=current(root), progress=in_progress(root), changed=len(changes(root)))
+    remote, target = data.get('remote'), data.get('target')
+    if op == 'operation-result' and remote and target:
+        try:
+            if remote not in line(git(root,'remote')).splitlines():
+                raise GitError('원격 저장소를 선택해 주세요.')
+            ref = valid_ref(root,'heads',target)
+            url = line(git(root,'remote','get-url','--push',remote))
+            result['remoteHead'] = line(git(root,'ls-remote','--refs','--',url,ref,timeout=12)).split('\t')[0]
+        except (ValueError,OSError):
+            result['remoteUnavailable'] = True
+    return result
+
+
 def valid_path(path):
     return isinstance(path, str) and bool(path) and "\x00" not in path and not Path(path).is_absolute() and not Path(path).drive and ".." not in Path(path).parts
 

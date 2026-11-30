@@ -94,3 +94,24 @@ class WorktreeManagerTests(unittest.TestCase):
         path=self.base/'external 한글\npath'
         self.git('worktree','add','-b','external',str(path))
         self.assertEqual(self.row(path)['branch'],'external')
+
+    def test_ignored_file_survives_and_moved_worktree_can_be_repaired(self):
+        path = Path(self.add())
+        (self.root / '.git/info/exclude').write_text('local.env\n')
+        (path / 'local.env').write_text('local settings')
+        with self.assertRaisesRegex(GitError, 'local.env'):
+            self.act(path, 'remove', confirm=True)
+        moved = path.rename(self.base / 'moved outside app')
+        self.act(path, 'repair', destination=str(moved))
+        self.assertEqual(self.row(moved)['branch'], 'feature/test')
+        self.assertEqual((moved / 'local.env').read_text(), 'local settings')
+
+    def test_stash_preview_and_reflog(self):
+        from gitdesk import recovery_view
+        (self.root / 'file.txt').write_text('changed\n')
+        (self.root / 'untracked.txt').write_text('new\n')
+        self.git('stash', 'push', '-u')
+        preview = recovery_view(self.root, 'stash-preview', {'id':self.git('rev-parse','stash@{0}')})
+        self.assertIn('untracked.txt', preview['files'])
+        self.assertIn('+changed', preview['patch'])
+        self.assertEqual(recovery_view(self.root, 'reflog', {})[0]['head'], self.head)

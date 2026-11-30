@@ -19,7 +19,7 @@ def open_windows(action, root=None, url=None):
     with tempfile.TemporaryDirectory(prefix='branchdesk-desktop-') as directory:
         folder = Path(directory)
         script = folder/'desktop.ps1'
-        script.write_bytes(b'\xef\xbb\xbf' + (Path(__file__).parent/'windows/desktop.ps1').read_bytes())
+        script.write_bytes(b'\xef\xbb\xbf' + (Path(os.environ.get('BRANCHDESK_WORKER_ASSETS', Path(__file__).parent))/'windows/desktop.ps1').read_bytes())
         from language import copy_windows_translations
         copy_windows_translations(folder)
         source = folder/'request.json'; result = folder/'result.json'

@@ -346,6 +346,14 @@ function stashDialog(index) {
     index
   });
   operations(L('스태시 · ') + item.title, [{
+    id: 'preview',
+    label: T('스태시 미리보기'),
+    form: () => info(T('변경 파일과 diff를 확인합니다.')),
+    run: async () => {
+      const result = await api('stash-preview', {id:item.id});
+      dialog(T('스태시 미리보기'), '<pre>'+esc(result.files.join('\n'))+'</pre>'+patchHtml(result.patch),T('닫기'),()=>{});
+    }
+  }, {
     id: 'apply',
     label: L('적용'),
     form: () => info(L('인덱스와 작업 트리에 적용하고 보관본을 유지합니다.')),

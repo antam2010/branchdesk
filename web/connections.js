@@ -19,7 +19,7 @@ function paintConnectionButtons() {
   if (!state || showingHome) return;
   const offline=state.state!=='connected';
   for (const button of document.querySelectorAll('#toolbar button')) {
-    if (offline || state.uncertain && !['refresh','remote','terminal','folder','worktrees'].includes(button.dataset.tool)) button.disabled=true;
+    if (offline || state.uncertain && !['refresh','remote','terminal','folder','worktrees','reflog'].includes(button.dataset.tool)) button.disabled=true;
   }
   if (state.uncertain) for (const button of document.querySelectorAll('#do-commit,#partial,#proceed,#abort,[data-toggle],[data-all]')) button.disabled=true;
   if (offline) for (const button of document.querySelectorAll('#main button,#nav-refs button')) button.disabled=true;
@@ -33,7 +33,7 @@ function paintConnections() {
   const region=$('#connection-status'); region.hidden=!rows.length;
   region.innerHTML=rows.map(item=>{
     const text=item.state==='reconnecting'?T('실행 환경 재연결 중… {attempt}/3',{attempt:Math.max(1,item.attempt||0)}):item.state==='offline'?T('실행 환경 연결이 끊겼습니다.'):T('다시 연결되었습니다.');
-    return '<div class="connection-row"><div><strong>'+esc(item.name||item.profile)+' · '+esc(text)+'</strong>'+(item.uncertain?'<p>'+esc(T('이전 작업의 완료 여부를 확인하세요. 명령은 자동으로 다시 실행하지 않습니다.'))+'</p><code>'+esc([item.operation,item.path].filter(Boolean).join(' · '))+'</code>':'')+'<details><summary>'+esc(T('오류 상세'))+'</summary><pre>'+esc(item.detail||'')+'</pre></details></div><button data-reconnect="'+esc(item.profile)+'" '+(item.state==='reconnecting'?'disabled':'')+'>'+esc(T('다시 연결'))+'</button><button data-connection-settings>'+esc(T('실행 환경'))+'</button>'+(item.uncertain && item.state==='connected'?'<button data-connection-ack="'+esc(item.profile)+'">'+esc(T('작업 결과를 확인했습니다'))+'</button>':'')+'</div>';
+    return '<div class="connection-row"><div><strong>'+esc(item.name||item.profile)+' · '+esc(text)+'</strong>'+(item.uncertain?'<p>'+esc(T('이전 작업의 완료 여부를 확인하세요. 명령은 자동으로 다시 실행하지 않습니다.'))+'</p><code>'+esc([item.operation,item.path].filter(Boolean).join(' · '))+'</code>':'')+'<details><summary>'+esc(T('오류 상세'))+'</summary><pre>'+esc(item.detail||'')+'</pre></details></div><button data-reconnect="'+esc(item.profile)+'" '+(item.state==='reconnecting'?'disabled':'')+'>'+esc(T('다시 연결'))+'</button><button data-connection-settings>'+esc(T('실행 환경'))+'</button>'+(item.uncertain && item.state==='connected'?'<button data-connection-ack="'+esc(item.profile)+'">'+esc(T('작업 결과를 확인했습니다'))+'</button>':'')+(item.uncertain && item.state==='connected' && item.before?'<button data-connection-inspect="'+esc(item.profile)+'">'+esc(T('작업 결과 비교'))+'</button>':'')+'</div>';
   }).join('');
 }
 async function pollConnections() {
@@ -66,6 +66,12 @@ $('#connection-status').onclick = event => {
     button.disabled=true;
     api('connections',{action:'reconnect',profile:button.dataset.reconnect}).then(value=>{connectionData=value;paintConnections();}).catch(error=>notice(error.message,true));
   }
+  if (button.dataset.connectionInspect !== undefined) return exclusive(async () => {
+    const {before, after} = await api('connections', {action:'inspect',profile:button.dataset.connectionInspect});
+    const describe = state => [state.branch || 'HEAD', state.head, state.progress, T('변경 파일 {count}개',{count:state.changed})].filter(Boolean).join(' · ');
+    const remote = after.remoteUnavailable ? T('원격 상태를 확인하지 못했습니다.') : after.remoteHead ?? '';
+    dialog(T('작업 결과 비교'), info(T('작업 전')+' · '+describe(before))+info(T('재연결 후')+' · '+describe(after))+(remote?info(T('원격 브랜치')+' · '+remote):''),T('닫기'),()=>{});
+  });
   if (button.dataset.connectionAck!==undefined) {
     api('connections',{action:'acknowledge',profile:button.dataset.connectionAck}).then(async value=>{connectionData=value;render();paintConnections();}).catch(error=>notice(error.message,true));
   }
