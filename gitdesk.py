@@ -77,22 +77,45 @@ def history(root, count):
     return rows[:count], len(rows) > count
 
 
+def sync_counts(root, head, upstream_head):
+    """Compare the two cached tips independently of the displayed history limit."""
+    if not head or not upstream_head:
+        return None
+    if head == upstream_head:
+        return dict(push=0, pull=0)
+    try:
+        raw = git(root, "rev-list", "--left-right", "--count", head + "..." + upstream_head, "--", timeout=5)
+        ahead, behind = map(int, raw.split())
+    except ValueError:
+        # A missing object or timeout should not prevent opening the repository.
+        return None
+    return dict(push=ahead, pull=behind)
+
+
 def state(root, count):
     commits, more = history(root, min(5000, max(50, int(count))))
+    branch = current(root)
+    head = line(git(root, "rev-parse", "--verify", "--quiet", "HEAD", allowed=(0, 1)))
     refs = []
-    fmt = "%(refname)%00%(objectname)%00%(*objectname)%00%(upstream:short)%00%(symref)%00%(upstream:remotename)%00%(upstream:remoteref)"
+    remote_tips = {}
+    upstream_ref = ""
+    fmt = "%(refname)%00%(objectname)%00%(*objectname)%00%(upstream:short)%00%(symref)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream)"
     for record in decode(git(root, "for-each-ref", "--format=" + fmt,
                              "refs/heads", "refs/remotes", "refs/tags")).split("\n"):
         if record:
-            ref, obj, peeled, upstream, symbolic, remote, tracking = record.split("\0")
+            ref, obj, peeled, upstream, symbolic, remote, tracking, full_upstream = record.split("\0")
             if not symbolic:
                 _, group, name = ref.split("/", 2)
+                if group == "remotes":
+                    remote_tips[ref] = obj
+                elif group == "heads" and name == branch and remote and remote != ".":
+                    upstream_ref = full_upstream
                 refs.append(dict(group=group, name=name, id=peeled or obj, upstream=upstream, remote=remote, target=tracking.removeprefix("refs/heads/")))
     stash_fields = fields(git(root, "stash", "list", "-z", "--format=%H%x00%gs", "-n", "100"))
     stashes = [dict(id=oid, title=title) for oid, title in zip(stash_fields[::2], stash_fields[1::2])]
     from workspace_ops import flow_config, in_progress
-    return dict(flow=flow_config(root), progress=in_progress(root), stashes=stashes, path=str(root), name=root.name or str(root), branch=current(root),
-                head=line(git(root, "rev-parse", "--verify", "--quiet", "HEAD", allowed=(0, 1))),
+    return dict(flow=flow_config(root), progress=in_progress(root), stashes=stashes, path=str(root), name=root.name or str(root), branch=branch,
+                head=head, sync=sync_counts(root, head, remote_tips.get(upstream_ref)),
                 refs=refs, changes=changes(root), commits=commits, more=more,
                 remotes=line(git(root, "remote")).splitlines())
 

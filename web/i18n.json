@@ -767,7 +767,12 @@
     "워크트리 연결 정보를 확인하세요.": "Check the worktree registration.",
     "같은 저장소의 워크트리 폴더를 선택하세요.": "Select a worktree from the same repository.",
     "기존 워크트리와 일치하는 폴더를 선택하세요.": "Select the folder that matches the original worktree.",
-    "비교할 이전 상태가 없습니다.": "The pre-operation state is unavailable."
+    "비교할 이전 상태가 없습니다.": "The pre-operation state is unavailable.",
+    "비교할 원격 브랜치가 연결되지 않았습니다.": "No remote tracking branch is configured.",
+    "{upstream}과 비교할 수 없습니다. 페치 후 다시 확인하세요.": "Cannot compare with {upstream}. Fetch and check again.",
+    "{upstream}에만 있는 커밋 {count}개": "Commits only on {upstream} · {count}",
+    "{upstream}에 없는 로컬 커밋 {count}개": "Local commits missing from {upstream} · {count}",
+    "페치로 최신 원격 정보를 가져오세요.": "Use Fetch to update remote information."
   },
   "ja": {
     "(기본)": "（既定）",
@@ -1537,6 +1542,11 @@
     "워크트리 연결 정보를 확인하세요.": "ワークツリーの登録情報を確認してください。",
     "같은 저장소의 워크트리 폴더를 선택하세요.": "同じリポジトリのワークツリーを選択してください。",
     "기존 워크트리와 일치하는 폴더를 선택하세요.": "元のワークツリーと一致するフォルダーを選択してください。",
-    "비교할 이전 상태가 없습니다.": "操作前の状態がありません。"
+    "비교할 이전 상태가 없습니다.": "操作前の状態がありません。",
+    "비교할 원격 브랜치가 연결되지 않았습니다.": "比較するリモートブランチが設定されていません。",
+    "{upstream}과 비교할 수 없습니다. 페치 후 다시 확인하세요.": "{upstream} と比較できません。fetch してから再度確認してください。",
+    "{upstream}에만 있는 커밋 {count}개": "{upstream} にのみあるコミット {count} 件",
+    "{upstream}에 없는 로컬 커밋 {count}개": "{upstream} にないローカルコミット {count} 件",
+    "페치로 최신 원격 정보를 가져오세요.": "fetch でリモートの最新情報を取得してください。"
   }
 }

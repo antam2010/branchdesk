@@ -58,6 +58,41 @@ class ExtendedTests(unittest.TestCase):
                              self.g("diff",a,b,"--","notes"))
         self.assertFalse(gitdesk.detail(self.root,self.rev(),self.rev())["files"])
 
+    def test_sync_counts_follow_upstream_not_branch_name_or_file_changes(self):
+        def counts():
+            return gitdesk.state(self.root, 50)["sync"]
+
+        remote = self.remote("team")
+        self.assertIsNone(counts())
+        self.act("push", remote="team", target="review/main")
+        self.write("draft", "untracked")
+        self.assertEqual(counts(), dict(pull=0, push=0))
+        peer = str(self.base / "peer")
+        self.g("clone", "-b", "review/main", str(remote), peer)
+        for n in range(2):
+            self.g("-C", peer, "-c", "user.name=Peer", "-c", "user.email=peer@example.invalid",
+                   "commit", "--no-gpg-sign", "--allow-empty", "-m", f"peer {n}")
+        self.g("-C", peer, "push", "origin", "review/main")
+        self.assertEqual(counts(), dict(pull=0, push=0))
+        self.act("fetch", remote="team")
+        self.assertEqual(counts(), dict(pull=2, push=0))
+        self.g("commit", "--allow-empty", "-m", "local")
+        self.assertEqual(counts(), dict(pull=2, push=1))
+        self.g("rebase", "team/review/main")
+        self.assertEqual(counts(), dict(pull=0, push=1))
+        self.act("push")
+        self.assertEqual(counts(), dict(pull=0, push=0))
+        self.g("update-ref", "-d", "refs/remotes/team/review/main")
+        self.assertIsNone(counts())
+        self.g("switch", "--detach")
+        self.assertIsNone(counts())
+
+    def test_sync_counts_skip_identical_tips_and_tolerate_git_failure(self):
+        with patch.object(gitdesk, "git", side_effect=gitdesk.GitError("timeout")) as run:
+            self.assertEqual(gitdesk.sync_counts(self.root, "a"*40, "a"*40), dict(pull=0, push=0))
+            run.assert_not_called()
+            self.assertIsNone(gitdesk.sync_counts(self.root, "a"*40, "b"*40))
+
     def test_fetch_remote_prune_tags(self):
         one=self.remote("origin");self.remote("other")
         self.act("push",remote="origin");self.g("push","other","main")

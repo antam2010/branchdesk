@@ -73,6 +73,8 @@ Before starting work, check your current branch and use **Pull** to bring it up 
 | Remote | Opens the connected repository's webpage | View PRs/MRs on GitHub or GitLab |
 | Remote settings | Shows, adds, or edits remote URLs | Manage connections such as `origin` |
 
+**Pull 3 · Push 2** means the tracked remote branch has three commits missing locally and your current branch has two commits missing on the remote. Two zeros mean the tips match. A dash (`–`) means no comparison is available. Hover over either button to see the comparison branch. Use **Fetch** to see new commits from teammates. Refresh only reads local Git data.
+
 Pull defaults to **Fast-forward only**, which proceeds when the histories have not diverged. A refused pull does not erase your work. If merging or rebasing is needed, follow your team's branch workflow.
 
 ## 5. Inspect, switch, or create a branch

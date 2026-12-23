@@ -117,9 +117,24 @@ async function exclusive(job) {
     $("#foot-status").textContent = L("로컬 Git");
   }
 }
+function syncHint(k, count) {
+  if (!s.branch) return L("로컬 브랜치를 먼저 체크아웃하세요.");
+  const local = s.refs.find(r => r.group === "heads" && r.name === s.branch);
+  if (!local?.upstream || local.remote === ".") return T("비교할 원격 브랜치가 연결되지 않았습니다.");
+  const values = {upstream: local.upstream, count};
+  if (count == null) return T("{upstream}과 비교할 수 없습니다. 페치 후 다시 확인하세요.", values);
+  const summary = k === "pull" ? T("{upstream}에만 있는 커밋 {count}개", values) : T("{upstream}에 없는 로컬 커밋 {count}개", values);
+  return summary + "\n" + T("페치로 최신 원격 정보를 가져오세요.");
+}
 function tool(k, label, disabled = false) {
-  const title = ({remote: L('원격 저장소 웹페이지를 기본 브라우저로 열기'), settings: L('Git 원격 주소 추가·수정·관리'), terminal: L('현재 저장소의 터미널 열기'), folder: L('현재 저장소 폴더를 탐색기로 열기')})[k] || label;
-  return '<button title="' + esc(title) + '" class="tool" data-tool="' + k + '" ' + (disabled ? 'disabled' : '') + '>' + icon(k) + esc(label) + '</button>';
+  let title = ({remote: L('원격 저장소 웹페이지를 기본 브라우저로 열기'), settings: L('Git 원격 주소 추가·수정·관리'), terminal: L('현재 저장소의 터미널 열기'), folder: L('현재 저장소 폴더를 탐색기로 열기')})[k] || label;
+  let caption = esc(label);
+  if (s && !showingHome && (k === "pull" || k === "push")) {
+    const count = s.sync?.[k];
+    title = syncHint(k, count);
+    caption = '<span class="sync-label">' + caption + ' <span class="sync-count' + (count ? ' pending' : '') + '">' + esc(count ?? "–") + '</span></span>';
+  }
+  return '<button title="' + esc(title) + '" class="tool" data-tool="' + k + '" ' + (disabled ? 'disabled' : '') + '>' + icon(k) + caption + '</button>';
 }
 const environmentRepoPath = value => value?.startsWith('bd:') ? value.slice(value.indexOf(':', 3) + 1) : value;
 const environmentRepoName = value => environmentRepoPath(value)?.split(/[\\/]/).pop() || value;

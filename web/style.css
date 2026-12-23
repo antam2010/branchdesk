@@ -201,6 +201,31 @@ dialog:has(.rebase-plan) { width:min(780px,94vw); }
   height: 19px;
 }
 
+.sync-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.sync-count {
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  font: 650 11px/16px var(--mono);
+  background: #e4ebe9;
+  color: #485e59;
+}
+
+.sync-count.pending {
+  background: var(--teal);
+  color: white;
+}
+
+[data-tool="pull"] .sync-count.pending {
+  background: #245da6;
+}
+
 .separator {
   border-left: 1px solid var(--border);
   height: 29px;

@@ -106,6 +106,11 @@ def run(base):
                 expect(loc("#dialog")).to_be_visible()
                 submit()
                 expect(loc(".logrow")).to_have_count(3)
+                def check_sync(pull, push):
+                    expect(loc('[data-tool="pull"] .sync-count')).to_have_text(str(pull))
+                    expect(loc('[data-tool="push"] .sync-count')).to_have_text(str(push))
+                check_sync(0, 0)
+                assert "origin/main" in loc('[data-tool="pull"]').get_attribute("title")
                 click('#go-work'); fill('#message', 'draft survives app update')
                 expect(loc('body')).not_to_have_class('busy')
                 update_state['state'] = 'ready'
@@ -277,6 +282,7 @@ def run(base):
                 page.unroute('**/api/action',desktop_api)
                 tool("branch");fill("#new-name","try-ui");submit()
                 expect(loc(".head-branch")).to_have_text("try-ui")
+                check_sync("–", "–")
                 # Single click reveals the graph; double click alone asks to switch.
                 main_ref = loc('[data-ref]').filter(has_text='main').filter(has_not_text='origin')
                 main_ref.click()
@@ -290,8 +296,11 @@ def run(base):
                 assert git('branch','--show-current')=='try-ui'
                 main_ref.dblclick(); submit()
                 assert git('branch','--show-current')=='main'
+                check_sync(0, 0)
                 loc('[data-ref]').filter(has_text='try-ui').filter(has_not_text='origin').dblclick(); submit()
                 assert git('branch','--show-current')=='try-ui'
+                tool("push");submit()
+                check_sync(0, 0)
                 (repo/'new-preview.txt').write_text('new file first line\nnew file last line\n')
                 (repo/'empty-preview.txt').write_text('')
                 tool('refresh'); click('#go-work')
@@ -325,15 +334,29 @@ def run(base):
                 assert git("show",":sample.txt").endswith("part one")
                 fill("#message","UI partial commit");click("#do-commit")
                 expect(loc(".commit-title")).to_have_text("UI partial commit")
+                check_sync(0, 1)
                 assert git("show","HEAD:sample.txt").endswith("part one")
                 tool("stash");fill("#answer","UI stash");submit()
                 click("[data-stash]");operation("pop");submit()
                 assert (repo/"sample.txt").read_text().endswith("part two\n")
                 click("#go-work");click('[data-all="work"]');fill("#message","UI commit");click("#do-commit")
                 expect(loc(".commit-title")).to_have_text("UI commit")
+                check_sync(0, 2)
+                loc("#toolbar").screenshot(path=str(ROOT.parent / "branchdesk-sync.png"))
                 tool("tag");fill("#tag-name","v-ui");submit();assert git("tag","-l")=="v-ui"
                 tool("push");submit();assert git("rev-parse","origin/try-ui")==git("rev-parse","HEAD")
+                check_sync(0, 0)
+                peer = str(base / "peer")
+                git("clone", "-b", "try-ui", str(bare), peer)
+                git("-C", peer, "-c", "user.name=Peer", "-c", "user.email=peer@example.invalid",
+                    "commit", "--no-gpg-sign", "--allow-empty", "-m", "peer change")
+                git("-C", peer, "push", "origin", "try-ui")
+                tool("refresh");expect(loc("body")).not_to_have_class("busy")
+                check_sync(0, 0)
+                tool("fetch");submit()
+                check_sync(1, 0)
                 tool("pull");submit()
+                check_sync(0, 0)
                 tool("flow");loc("#production").select_option("main");fill("#development","dev");submit()
                 tool("flow");fill("#flow-name","ui-flow");submit()
                 expect(loc(".head-branch")).to_have_text("feature/ui-flow")
@@ -551,6 +574,7 @@ def run(base):
                 expect(loc('#home-open')).to_have_class('home-tab active')
                 expect(loc('#main .recent-repos')).to_be_visible()
                 expect(loc('[data-tool="commit"]')).to_be_disabled()
+                expect(loc('.sync-count')).to_have_count(0)
                 assert page.evaluate('repos') == opened_before_home
                 page.screenshot(path=str(ROOT.parent/'branchdesk-home.png'))
                 loc('#main [data-recent]').filter(has_text=str(repo)).click()
